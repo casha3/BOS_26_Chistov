@@ -20,10 +20,10 @@ rm -f "$MANAGER_WORKDIR/corpus.db"
 SYZ_DB="$SYZ_SRC/bin/syz-db"
 
 # --- описания и инструмент -------------------------------------------
-if [ ! -f "$SYZ_SRC/sys/gen/linux_amd64.gob.flate" ] || [ ! -f "$SYZ_SRC/.descriptions" ]; then
+if [ ! -f "$SYZ_SRC/sys/gen/linux_${TARGET_ARCH}.gob.flate" ] || [ ! -f "$SYZ_SRC/.descriptions" ]; then
     if have go; then
         log "генерирую описания (make descriptions)"
-        ( cd "$SYZ_SRC" && make TARGETOS=linux TARGETARCH=amd64 descriptions ) \
+        ( cd "$SYZ_SRC" && make TARGETOS=linux TARGETARCH="$TARGET_ARCH" descriptions ) \
             >"$LOGS/syzkaller_descriptions.log" 2>&1 \
             || die "make descriptions (журнал: $LOGS/syzkaller_descriptions.log)"
     else
@@ -41,7 +41,7 @@ fi
 [ -x "$SYZ_DB" ] || die "нет $SYZ_DB: соберите syzkaller (фаза 5)"
 
 log "проверяю описания и упаковываю корпус: syz-db pack"
-if ! "$SYZ_DB" -os linux -arch amd64 pack "$ROOT/syzlang/seeds" \
+if ! "$SYZ_DB" -os linux -arch "$TARGET_ARCH" pack "$ROOT/syzlang/seeds" \
         "$MANAGER_WORKDIR/corpus.db" >"$LOGS/corpus_pack.log" 2>&1; then
     tail -n 40 "$LOGS/corpus_pack.log" >&2
     die "syz-db pack не смог разобрать корпус/описания (журнал: $LOGS/corpus_pack.log)"

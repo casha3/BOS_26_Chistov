@@ -23,7 +23,10 @@ phase 7 "Запуск syz-manager (focus: mlx4)"
 
 need python3
 
-[ "$HOST_OS" = "Linux" ] || warn "на macOS доступен только TCG: прогон будет очень медленным"
+if [ "$HOST_OS" = "Darwin" ] && \
+   ! { [ "$TARGET_ARCH" = "arm64" ] && [ "${HVF_OK:-0}" = "1" ]; }; then
+    warn "на macOS без HVF (цель amd64 или Hypervisor.framework недоступен) остаётся только TCG: очень медленно"
+fi
 
 VMMEM="${VMMEM:-2048}"
 VMCPU="${VMCPU:-2}"
@@ -35,11 +38,32 @@ DEVPROPS="ports=2"
 [ "${EVIL:-0}" = "1" ] && DEVPROPS="$DEVPROPS,evil=on"
 [ "${MSIX:-0}" = "1" ] && DEVPROPS="$DEVPROPS,msix=on"
 
-if [ "$HOST_OS" = "Linux" ] && [ -e /dev/kvm ]; then
-    QEMU_ARGS="-machine q35 -cpu host,migratable=off -enable-kvm -device mlx4,$DEVPROPS"
+HOST_ARCH_MAPPED=$HOST_ARCH
+case "$HOST_ARCH" in
+    x86_64) HOST_ARCH_MAPPED=amd64 ;;
+    aarch64|arm64) HOST_ARCH_MAPPED=arm64 ;;
+esac
+
+if [ "$TARGET_ARCH" = "arm64" ]; then
+    if [ "$HOST_OS" = "Darwin" ] && [ "${HVF_OK:-0}" = "1" ]; then
+        log "акселератор: HVF (arm64, аппаратная виртуализация)"
+        QEMU_ARGS="-machine virt,gic-version=max -cpu host -accel hvf -device mlx4,$DEVPROPS"
+    elif [ "$HOST_OS" = "Linux" ] && [ "$HOST_ARCH_MAPPED" = "arm64" ] && \
+         [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+        log "акселератор: KVM (arm64)"
+        QEMU_ARGS="-machine virt -cpu host -enable-kvm -device mlx4,$DEVPROPS"
+    else
+        warn "для linux/arm64 нет HVF/KVM на этом хосте: TCG (медленно)"
+        QEMU_ARGS="-machine virt -cpu max -accel tcg,thread=multi -device mlx4,$DEVPROPS"
+    fi
 else
-    warn "KVM недоступен: QEMU пойдёт через TCG (медленно, только для проверки)"
-    QEMU_ARGS="-machine q35 -cpu max -accel tcg,thread=multi -device mlx4,$DEVPROPS"
+    if [ "$HOST_OS" = "Linux" ] && [ "$HOST_ARCH_MAPPED" = "amd64" ] && \
+       [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+        QEMU_ARGS="-machine q35 -cpu host,migratable=off -enable-kvm -device mlx4,$DEVPROPS"
+    else
+        warn "KVM недоступен: QEMU пойдёт через TCG (медленно, только для проверки)"
+        QEMU_ARGS="-machine q35 -cpu max -accel tcg,thread=multi -device mlx4,$DEVPROPS"
+    fi
 fi
 if [ -n "${QEMU_EXTRA_ARGS:-}" ]; then
     QEMU_ARGS="$QEMU_ARGS $QEMU_EXTRA_ARGS"
@@ -57,9 +81,13 @@ python3 - "$ROOT/config/manager.cfg.in" "$MANAGER_CFG" <<PY
 import sys
 src, dst = sys.argv[1], sys.argv[2]
 subs = {
+    "@TARGET_ARCH@": "$TARGET_ARCH",
+    "@QEMU_BIN@": "$QEMU_BIN",
+    "@IMAGE_DEVICE@": "$GUEST_IMAGE_DEVICE",
     "@WORKDIR@": "$MANAGER_WORKDIR",
     "@KERNEL_OBJ@": "$LINUX_SRC",
     "@KERNEL_SRC@": "$LINUX_SRC",
+    "@KERNEL_BUILD_SRC@": "${KERNEL_BUILD_SRC:-}",
     "@BZIMAGE@": "$KERNEL_BZIMAGE",
     "@IMAGE@": "$IMAGE",
     "@SSHKEY@": "$SSHKEY",
@@ -111,6 +139,7 @@ chmod 600 "$SSHKEY" 2>/dev/null || true
     echo "FINISHED_AT="
 } > "$WORK/run.env"
 
+log "target:      linux/$TARGET_ARCH (guest $GUEST_ARCH)"
 log "run id:      $RUN_ID"
 log "конфигурация: $MANAGER_CFG"
 log "workdir:      $MANAGER_WORKDIR"

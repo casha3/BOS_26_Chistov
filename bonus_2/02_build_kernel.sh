@@ -21,6 +21,31 @@ need bc
 need python3
 need_file "$LINUX_SRC/Makefile" "bash 01_fetch_sources.sh"
 
+# Целевая архитектура берётся из TARGET_ARCH (amd64|arm64).
+case "$KERNEL_ARCH:$HOST_ARCH" in
+    x86_64:x86_64|arm64:aarch64|arm64:arm64) ;;
+    *)
+        if [ -z "${CROSS_COMPILE:-}" ]; then
+            die "сборка ядра $KERNEL_ARCH на хосте $HOST_ARCH требует CROSS_COMPILE.
+Задайте CROSS_COMPILE=<префикс>- или собирайте на хосте той же архитектуры
+(для arm64 — arm64 Linux, например Docker --platform linux/arm64)."
+        fi
+        log "кросс-сборка: ARCH=$KERNEL_ARCH CROSS_COMPILE=$CROSS_COMPILE"
+        ;;
+esac
+export ARCH="$KERNEL_ARCH"
+
+FRAGMENTS=(
+    "$ROOT/kernel/syzkaller.fragment"
+    "$ROOT/kernel/lvc.fragment"
+    "$ROOT/kernel/mlx4.fragment"
+)
+if [ "$TARGET_ARCH" = "arm64" ]; then
+    FRAGMENTS+=("$ROOT/kernel/cmdline_arm64.fragment" "$ROOT/kernel/guest_arm64.fragment")
+else
+    FRAGMENTS+=("$ROOT/kernel/cmdline_x86.fragment")
+fi
+
 # BASE_CONFIG: production-конфиг как основа (рекомендация ИСП РАН).
 # Относительный путь делаем абсолютным до перехода в дерево ядра.
 if [ -n "${BASE_CONFIG:-}" ]; then
@@ -50,10 +75,7 @@ make kvm_guest.config >>"$LOGS/kernel_defconfig.log" 2>&1 || true
 
 log "сливаю фрагменты конфигурации (merge_config.sh)"
 bash "$LINUX_SRC/scripts/kconfig/merge_config.sh" -m \
-    "$LINUX_SRC/.config" \
-    "$ROOT/kernel/syzkaller.fragment" \
-    "$ROOT/kernel/lvc.fragment" \
-    "$ROOT/kernel/mlx4.fragment" \
+    "$LINUX_SRC/.config" "${FRAGMENTS[@]}" \
     >"$LOGS/kernel_merge.log" 2>&1 || die "merge_config.sh (см. $LOGS/kernel_merge.log)"
 
 log "make olddefconfig"
@@ -66,7 +88,18 @@ check_opt() {
     line=$(grep -E "^${sym}=|^# ${sym} is not set" .config | head -n 1 || true)
     case "$want" in
         y)  grep -q "^${sym}=y" .config || die "в .config нет ${sym}=y (есть: ${line:-ничего})" ;;
-        n)  grep -q "^# ${sym} is not set" .config || die "в .config ${sym} не выключен (есть: ${line:-ничего})" ;;
+        n)
+            if grep -q "^# ${sym} is not set" .config; then
+                :
+            elif grep -q "^${sym}=" .config; then
+                die "в .config ${sym} не выключен (есть: $line)"
+            else
+                # Символа нет в этом ядре (удалён или скрыт зависимостями) —
+                # для опции, которую мы хотели выключить, это эквивалентно.
+                log "OK (символ отсутствует): ${sym}"
+                return 0
+            fi
+            ;;
     esac
     log "OK: ${line:-$sym}"
 }
@@ -87,18 +120,23 @@ check_opt CONFIG_DCB y
 check_opt CONFIG_NETDEVICES y
 check_opt CONFIG_ETHERNET y
 check_opt CONFIG_IPV6 y
-check_opt CONFIG_E1000 y
-check_opt CONFIG_ATA_PIIX y
 check_opt CONFIG_DEVTMPFS_MOUNT y
+if [ "$TARGET_ARCH" = "arm64" ]; then
+    check_opt CONFIG_PCI_HOST_GENERIC y
+    check_opt CONFIG_VIRTIO_MMIO y
+    check_opt CONFIG_VIRTIO_BLK y
+    check_opt CONFIG_SERIAL_AMBA_PL011_CONSOLE y
+else
+    check_opt CONFIG_E1000 y
+    check_opt CONFIG_ATA_PIIX y
+fi
 
 # --- сверка всех символов из фрагментов с итоговым .config -----------
 # Показывает, что реально применилось, а что ядро 7.x не знает или
 # отбросило из-за зависимостей (например, x86-only опции).
 report_fragment_symbols() {
     local list="$WORK/logs/fragment_symbols.txt"
-    python3 - "$ROOT/kernel/syzkaller.fragment" \
-                "$ROOT/kernel/lvc.fragment" \
-                "$ROOT/kernel/mlx4.fragment" > "$list" <<'PY'
+    python3 - "${FRAGMENTS[@]}" > "$list" <<'PY'
 import re
 import sys
 
@@ -148,15 +186,15 @@ report_fragment_symbols
 
 cp .config "$WORK/kernel.config"
 
-log "make -j$JOBS bzImage (это самый долгий шаг: 40–100 минут)"
-if ! run_logged "$LOGS/kernel_build.log" make -j"$JOBS" bzImage; then
+log "make -j$JOBS $KERNEL_MAKE_TARGET (ARCH=$KERNEL_ARCH; это самый долгий шаг)"
+if ! run_logged "$LOGS/kernel_build.log" make -j"$JOBS" "$KERNEL_MAKE_TARGET"; then
     die "сборка ядра не удалась (журнал: $LOGS/kernel_build.log)"
 fi
 
-need_file "$KERNEL_BZIMAGE" "make bzImage"
-need_file "$KERNEL_VMLINUX" "make bzImage (vmlinux)"
+need_file "$KERNEL_IMAGE" "make $KERNEL_MAKE_TARGET"
+need_file "$KERNEL_VMLINUX" "make $KERNEL_MAKE_TARGET (vmlinux)"
 
-log "bzImage: $KERNEL_BZIMAGE ($(du -h "$KERNEL_BZIMAGE" | cut -f1))"
+log "image: $KERNEL_IMAGE ($(du -h "$KERNEL_IMAGE" | cut -f1))"
 log "vmlinux: $KERNEL_VMLINUX ($(du -h "$KERNEL_VMLINUX" | cut -f1))"
 log "конфиг:  $WORK/kernel.config"
 

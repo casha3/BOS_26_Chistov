@@ -73,6 +73,23 @@ BASE_CONFIG=/boot/config-$(uname -r) bash 02_build_kernel.sh
 * `CONFIG_MLX4_DEBUG=y` — в 7.x это `default y`, prompt только при
   `EXPERT`; вывод активен лишь при `debug_level>0`.
 
+## Архитектура: amd64 и arm64
+
+Цель задаётся `TARGET_ARCH=amd64|arm64`:
+
+| | amd64 | arm64 |
+|---|---|---|
+| `ARCH` | `x86_64` | `arm64` |
+| образ | `arch/x86/boot/bzImage` | `arch/arm64/boot/Image` |
+| cmdline | `kernel/cmdline_x86.fragment` (`ttyS0`, `/dev/sda`) | `kernel/cmdline_arm64.fragment` (`ttyAMA0`, `/dev/vda`) |
+| гость | `kernel/mlx4.fragment` | + `kernel/guest_arm64.fragment` (PL011, virtio-mmio, PCIe host generic) |
+
+`kernel/lvc.fragment` и `kernel/mlx4.fragment` — общие; x86-only опции
+(`PVH`, `CMDLINE_BOOL`, `UNWINDER_ORC`, `E1000`, `ATA_PIIX`, ...) на arm64
+отбрасываются `olddefconfig` и видны в `work/logs/fragment_symbols.txt`.
+`cmdline_arm64.fragment` использует `CONFIG_CMDLINE_FORCE=y`, чтобы `panic_on_warn` и
+`page_owner` из методики не терялись при cmdline от syzkaller.
+
 ## Проверки после слияния
 
 Скрипт `02_build_kernel.sh`:

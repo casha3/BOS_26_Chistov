@@ -14,11 +14,21 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")" && pwd)
 . "$ROOT/tools/lib_common.sh"
 
-phase 4 "Сборка образа rootfs и SSH-ключа"
+phase 4 "Сборка образа rootfs и SSH-ключа (target $TARGET_ARCH)"
 
 require_linux
 need ssh-keygen
 need mkfs.ext4
+
+# rootfs должен совпадать с целевой архитектурой гостя.
+case "$TARGET_ARCH:$HOST_ARCH" in
+    amd64:x86_64|arm64:aarch64|arm64:arm64) ;;
+    *)
+        die "rootfs для TARGET_ARCH=$TARGET_ARCH на хосте $HOST_ARCH не поддерживается.
+Соберите образ на хосте той же архитектуры (arm64: Docker --platform linux/arm64
+или Linux-VM на Apple Silicon; amd64: x86_64 Linux)."
+        ;;
+esac
 
 mkdirs
 
@@ -154,8 +164,8 @@ $SUDO sh -c "printf '127.0.0.1 localhost\\n::1 localhost\\n' > '$ROOTFS_DIR/etc/
 
 # debugfs нужен syzkaller для KCOV. systemd монтирует его сам, runit — нет:
 # для Void его монтирует сервис netup (ниже).
-$SUDO tee "$ROOTFS_DIR/etc/fstab" >/dev/null <<'EOF'
-/dev/sda / ext4 defaults,noatime 0 1
+$SUDO tee "$ROOTFS_DIR/etc/fstab" >/dev/null <<EOF
+$GUEST_DISK / ext4 defaults,noatime 0 1
 debugfs /sys/kernel/debug debugfs defaults 0 0
 EOF
 
@@ -168,23 +178,20 @@ configure_netup_script_dhclient() {
     $SUDO mkdir -p "$ROOTFS_DIR/usr/local/bin"
     $SUDO tee "$ROOTFS_DIR/usr/local/bin/netup.sh" >/dev/null <<'EOF'
 #!/bin/sh
-# Поднимает все не-mlx4 интерфейсы и получает на них адрес по DHCP.
-i=0
-while [ $i -lt 60 ]; do
-    got=0
-    for d in /sys/class/net/*; do
-        name=${d##*/}
-        [ "$name" = "lo" ] && continue
-        vendor=$(cat "$d/device/vendor" 2>/dev/null)
-        [ "$vendor" = "0x15b3" ] && continue
-        ip link set "$name" up 2>/dev/null
-        if command -v dhclient >/dev/null 2>&1; then
-            dhclient -1 -timeout 10 "$name" >/dev/null 2>&1 && got=1
-        fi
-    done
-    [ $got -eq 1 ] && exit 0
-    i=$((i + 1))
-    sleep 1
+# QEMU user-net всегда 10.0.2.0/24 (шлюз 10.0.2.2, DNS 10.0.2.3).
+# Ставим адрес статически: DHCP в slirp под systemd иногда не успевает,
+# а SSH нужен сразу. mlx4-порты (vendor 0x15b3) пропускаем: у них нет
+# эмулируемого data path.
+for d in /sys/class/net/*; do
+    name=${d##*/}
+    [ "$name" = "lo" ] && continue
+    vendor=$(cat "$d/device/vendor" 2>/dev/null)
+    [ "$vendor" = "0x15b3" ] && continue
+    ip link set "$name" up 2>/dev/null
+    ip addr add 10.0.2.15/24 dev "$name" 2>/dev/null || true
+    ip route add default via 10.0.2.2 dev "$name" 2>/dev/null || true
+    printf 'nameserver 10.0.2.3\n' > /etc/resolv.conf 2>/dev/null || true
+    exit 0
 done
 exit 0
 EOF
@@ -242,13 +249,13 @@ EOF
     fi
     enable_unit network-up.service multi-user.target || true
 
-    # serial-getty@ — шаблонный юнит: линкуем экземпляр ttyS0 вручную.
+    # serial-getty@ — шаблонный юнит: линкуем экземпляр консоли целевой арх.
     for base in usr/lib/systemd/system lib/systemd/system; do
         if [ -f "$ROOTFS_DIR/$base/serial-getty@.service" ]; then
             $SUDO mkdir -p "$ROOTFS_DIR/etc/systemd/system/getty.target.wants"
             $SUDO ln -sf "/$base/serial-getty@.service" \
-                "$ROOTFS_DIR/etc/systemd/system/getty.target.wants/serial-getty@ttyS0.service"
-            log "включён serial-getty@ttyS0.service"
+                "$ROOTFS_DIR/etc/systemd/system/getty.target.wants/serial-getty@$GUEST_CONSOLE.service"
+            log "включён serial-getty@$GUEST_CONSOLE.service"
             break
         fi
     done

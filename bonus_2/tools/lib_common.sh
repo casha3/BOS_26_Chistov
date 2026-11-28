@@ -16,9 +16,48 @@ LINUX_SRC="$WORK/linux-$LINUX_VERSION"
 QEMU_SRC="$WORK/qemu-$QEMU_VERSION"
 SYZ_SRC="$WORK/syzkaller"
 
+# Целевая (гостевая) архитектура. amd64 — по умолчанию (Rocky/Void),
+# arm64 — для нативного фаззинга на Apple Silicon через HVF.
+TARGET_ARCH="${TARGET_ARCH:-amd64}"
+export TARGET_ARCH
+
+case "$TARGET_ARCH" in
+    amd64)
+        GUEST_ARCH=x86_64
+        KERNEL_ARCH=x86_64
+        KERNEL_IMAGE_REL="arch/x86/boot/bzImage"
+        KERNEL_MAKE_TARGET=bzImage
+        QEMU_TARGET=x86_64-softmmu
+        QEMU_SYSTEM=qemu-system-x86_64
+        QEMU_MACHINE=q35
+        GUEST_DISK=/dev/sda
+        GUEST_CONSOLE=ttyS0
+        GUEST_IMAGE_DEVICE=hda
+        ;;
+    arm64)
+        GUEST_ARCH=aarch64
+        KERNEL_ARCH=arm64
+        KERNEL_IMAGE_REL="arch/arm64/boot/Image"
+        KERNEL_MAKE_TARGET=Image
+        QEMU_TARGET=aarch64-softmmu
+        QEMU_SYSTEM=qemu-system-aarch64
+        QEMU_MACHINE=virt
+        GUEST_DISK=/dev/vda
+        GUEST_CONSOLE=ttyAMA0
+        GUEST_IMAGE_DEVICE=hda
+        ;;
+    *)
+        echo "ОШИБКА: TARGET_ARCH='$TARGET_ARCH' (поддерживаются amd64, arm64)" >&2
+        exit 1
+        ;;
+esac
+export GUEST_ARCH KERNEL_ARCH QEMU_TARGET QEMU_SYSTEM QEMU_MACHINE
+export GUEST_DISK GUEST_CONSOLE GUEST_IMAGE_DEVICE
+
 QEMU_BUILD="$QEMU_SRC/build"
-QEMU_BIN="$QEMU_BUILD/qemu-system-x86_64"
-KERNEL_BZIMAGE="$LINUX_SRC/arch/x86/boot/bzImage"
+QEMU_BIN="$QEMU_BUILD/$QEMU_SYSTEM"
+KERNEL_IMAGE="$LINUX_SRC/$KERNEL_IMAGE_REL"
+KERNEL_BZIMAGE="$KERNEL_IMAGE"   # историческое имя, используется скриптами
 KERNEL_VMLINUX="$LINUX_SRC/vmlinux"
 
 IMAGE_DIR="$WORK/image"
@@ -41,6 +80,13 @@ case "$HOST_OS" in
     Linux)  PLATFORM="linux" ;;
     *)      PLATFORM="unknown" ;;
 esac
+
+# HVF (Hypervisor.framework) — аппаратная виртуализация arm64 на macOS.
+HVF_OK=0
+if [ "$HOST_OS" = "Darwin" ] && [ "$(sysctl -n kern.hv_support 2>/dev/null || echo 0)" = "1" ]; then
+    HVF_OK=1
+fi
+export HVF_OK
 
 if [ "$HOST_OS" = "Darwin" ]; then
     NCPU=$(sysctl -n hw.ncpu 2>/dev/null || echo 4)
@@ -143,6 +189,8 @@ else
 fi
 
 kernel_cmdline() {
-    # Единая строка для syz-manager: LVC-ядро всё равно добавляет свою.
-    printf 'root=/dev/sda console=ttyS0 net.ifnames=0'
+    # Строка для syz-manager. panic_on_warn важен и здесь: на arm64 встроенная
+    # CMDLINE ядра задаётся отдельным фрагментом (см. kernel/cmdline_*.fragment).
+    printf 'root=%s console=%s net.ifnames=0 panic_on_warn=1' \
+        "$GUEST_DISK" "$GUEST_CONSOLE"
 }

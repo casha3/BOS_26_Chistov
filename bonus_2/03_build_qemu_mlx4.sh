@@ -39,8 +39,20 @@ EOF
 fi
 
 # --- конфигурация -----------------------------------------------------
+# Цель QEMU соответствует TARGET_ARCH (amd64 -> x86_64-softmmu,
+# arm64 -> aarch64-softmmu). Можно собрать обе: QEMU_TARGETS="x86_64-softmmu,aarch64-softmmu".
+TARGET_LIST="${QEMU_TARGETS:-$QEMU_TARGET}"
+TARGET_MARKER="$WORK/qemu.target"
+
+# При смене target старый build-каталог невалиден.
+if [ -d "$QEMU_BUILD" ] && [ -f "$QEMU_BUILD/config-host.mak" ] && \
+   [ "$(cat "$TARGET_MARKER" 2>/dev/null || true)" != "$TARGET_LIST" ]; then
+    log "build собран для другого target — очищаю $QEMU_BUILD"
+    rm -rf "$QEMU_BUILD"
+fi
+
 CONFIGURE_ARGS="--prefix=$WORK/qemu-install \
---target-list=x86_64-softmmu \
+--target-list=$TARGET_LIST \
 --disable-docs --disable-tools --disable-guest-agent \
 --disable-gtk --disable-sdl --disable-vnc --disable-plugins \
 --disable-capstone --disable-werror"
@@ -52,6 +64,7 @@ if [ ! -f "$QEMU_BUILD/config-host.mak" ] || [ "${FORCE_CONFIGURE:-0}" = "1" ]; 
 else
     log "QEMU уже сконфигурирован (FORCE_CONFIGURE=1 для повторного configure)"
 fi
+echo "$TARGET_LIST" > "$TARGET_MARKER"
 
 if ! grep -q "define CONFIG_SLIRP" "$QEMU_BUILD/config-host.h" 2>/dev/null; then
     warn "slirp не найден при configure. syzkaller требует -netdev user."
@@ -59,24 +72,25 @@ if ! grep -q "define CONFIG_SLIRP" "$QEMU_BUILD/config-host.h" 2>/dev/null; then
     warn "затем: FORCE_CONFIGURE=1 bash 03_build_qemu_mlx4.sh"
 fi
 
-log "ninja -j$JOBS qemu-system-x86_64"
-if ! run_logged "$LOGS/qemu_build.log" ninja -C "$QEMU_BUILD" qemu-system-x86_64 -j"$JOBS"; then
+log "ninja -j$JOBS $QEMU_SYSTEM"
+if ! run_logged "$LOGS/qemu_build.log" ninja -C "$QEMU_BUILD" "$QEMU_SYSTEM" -j"$JOBS"; then
     die "сборка QEMU не удалась (журнал: $LOGS/qemu_build.log)"
 fi
 
-need_file "$QEMU_BIN" "ninja qemu-system-x86_64"
+need_file "$QEMU_BIN" "ninja $QEMU_SYSTEM"
 
 if ! "$QEMU_BIN" -device help 2>/dev/null | grep -q '"mlx4"'; then
     die "устройство mlx4 не зарегистрировано в $QEMU_BIN"
 fi
 log "устройство зарегистрировано: $("$QEMU_BIN" -device help 2>/dev/null | grep '"mlx4"')"
 
-if "$QEMU_BIN" -netdev help 2>/dev/null | grep -q '^user'; then
-    log "сетевой backend user (slirp) доступен"
-else
-    warn "нет -netdev user: syz-manager не сможет поднять VM (нужен libslirp)"
+# -netdev help на aarch64 без -machine не работает, а список backend'ов
+# не всегда показывает user, поэтому ориентируемся на config-host.h
+# (проверка выше) и на реальный запуск в 07.
+if grep -q "define CONFIG_SLIRP" "$QEMU_BUILD/config-host.h" 2>/dev/null; then
+    log "сетевой backend user (slirp) включён в сборку"
 fi
 
 echo "$QEMU_BIN" > "$WORK/qemu.path"
-success "QEMU с mlx4 собран: $QEMU_BIN"
+success "QEMU с mlx4 собран: $QEMU_BIN (target $QEMU_TARGET)"
 next_step "bash 04_build_image.sh   (только Linux)"

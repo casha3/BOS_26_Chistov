@@ -24,23 +24,36 @@ log "описания установлены: sys/linux/dev_mlx4.txt"
 
 cd "$SYZ_SRC"
 
+HOST_ARCH_MAPPED=$HOST_ARCH
+case "$HOST_ARCH" in
+    x86_64) HOST_ARCH_MAPPED=amd64 ;;
+    aarch64|arm64) HOST_ARCH_MAPPED=arm64 ;;
+esac
+
 if [ "$HOST_OS" = "Linux" ]; then
-    log "make TARGETOS=linux TARGETARCH=amd64 -j$JOBS (host + executor)"
+    if [ "$TARGET_ARCH" != "$HOST_ARCH_MAPPED" ] && [ -z "${CROSS_COMPILE:-}" ]; then
+        die "executor для linux/$TARGET_ARCH на хосте $HOST_ARCH требует CROSS_COMPILE.
+Соберите на хосте той же архитектуры (arm64: Docker --platform linux/arm64).
+Или задайте CROSS_COMPILE=<префикс>-."
+    fi
+    log "make TARGETOS=linux TARGETARCH=$TARGET_ARCH -j$JOBS (host + executor)"
     if ! run_logged "$LOGS/syzkaller_build.log" \
-            make TARGETOS=linux TARGETARCH=amd64 -j"$JOBS"; then
+            make TARGETOS=linux TARGETARCH="$TARGET_ARCH" -j"$JOBS" \
+            ${CROSS_COMPILE:+CROSS_COMPILE=$CROSS_COMPILE}; then
         die "сборка syzkaller (журнал: $LOGS/syzkaller_build.log)"
     fi
     need_file "$SYZ_SRC/bin/syz-manager" "make syzkaller"
-    need_file "$SYZ_SRC/bin/syz-executor" "make syzkaller"
-    need_file "$SYZ_SRC/bin/syz-execprog" "make syzkaller"
-    log "bin/syz-manager, bin/syz-executor, bin/syz-execprog — готовы"
+    need_file "$SYZ_SRC/bin/${TARGET_OS}_${TARGET_ARCH}/syz-executor" "make syzkaller"
+    need_file "$SYZ_SRC/bin/${TARGET_OS}_${TARGET_ARCH}/syz-execprog" "make syzkaller"
+    log "bin/syz-manager, bin/${TARGET_OS}_${TARGET_ARCH}/syz-executor — готовы"
 else
-    log "macOS: собираю host-инструменты (make host)"
-    if ! run_logged "$LOGS/syzkaller_build.log" make host TARGETOS=linux TARGETARCH=amd64 -j"$JOBS"; then
+    log "macOS: собираю host-инструменты (make host) для target linux/$TARGET_ARCH"
+    if ! run_logged "$LOGS/syzkaller_build.log" \
+            make host TARGETOS=linux TARGETARCH="$TARGET_ARCH" -j"$JOBS"; then
         die "сборка host-инструментов syzkaller (журнал: $LOGS/syzkaller_build.log)"
     fi
     need_file "$SYZ_SRC/bin/syz-manager" "make host"
-    warn "syz-executor для linux/amd64 на macOS не собирается (нужен ELF-кросс-компилятор)."
+    warn "syz-executor для linux/$TARGET_ARCH на macOS не собирается (нужен ELF-кросс-компилятор)."
     warn "Полный прогон фаззера выполняйте на Rocky — там фаза 5 собирает всё."
 fi
 

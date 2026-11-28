@@ -20,9 +20,9 @@
    `syz-repro`/`syz-execprog`, стек связывается с исходниками драйвера.
 
 > **Проверено фактически.** Модель устройства собрана с QEMU 11.1.3 и
-> запущена на реальном ядре Linux 6.18.60 (Alpine virt, x86_64): `mlx4_core`
-> проходит probe, `mlx4_en` создаёт `eth1`/`eth2`, работают
-> `ethtool -i`, `ethtool -c`, `ethtool -g`, `ip link set ... up`.
+> запущена на реальном ядре Linux 6.18.60 (Alpine virt): на x86_64 и на
+> arm64 (HVF) `mlx4_core` проходит probe, `mlx4_en` создаёт `eth1`/`eth2`,
+> работают `ethtool -i`, `-c`, `-g`, `ip link set ... up`.
 > Подробности — `docs/04_qemu_emulation.md`.
 
 ---
@@ -96,8 +96,10 @@ make check                  # устройство регистрируется 
 bash tools/status.sh        # что готово
 ```
 
-Дальше `02`, `04`, `07` выполняются на Rocky. Каталог `work/` можно
-скопировать на VM, чтобы не качать исходники заново.
+На macOS это сборка/проверка для **amd64**-цели (фаззинг amd64 на M1 идёт
+только через TCG — медленно). Для полноценного фаззинга на самом Mac есть
+путь с целью **linux/arm64 + HVF** — см. 2.4 и `docs/10_arm64_hvf.md`.
+Каталог `work/` можно скопировать на VM, чтобы не качать исходники заново.
 
 ### 2.3. На Void Linux (одной командой)
 
@@ -119,6 +121,30 @@ cd bonus_2
   Без KVM: `ALLOW_TCG=1 ./run_void_linux.sh run`.
 * Альтернатива: `make void` (то же, что `./run_void_linux.sh all`).
 * Подробности, пакеты и runit-специфика — `docs/09_void_linux.md`.
+
+### 2.4. macOS ARM: полноценный фаззинг через linux/arm64 + HVF
+
+Цель amd64 на M1 не виртуализируется аппаратно (KVM нет, Rosetta 2 не помогает).
+Рабочий путь — переключить цель на arm64 и использовать HVF:
+
+```bash
+export TARGET_ARCH=arm64
+
+bash 00_install_deps.sh
+bash 01_fetch_sources.sh
+bash 03_build_qemu_mlx4.sh        # qemu-system-aarch64
+# ядро/rootfs/executor — в Docker arm64 (см. ниже), затем:
+bash 05_build_syzkaller.sh        # host tools
+bash 06_prepare_corpus.sh
+VMMEM=2048 VMCOUNT=1 PROCS=2 bash 07_run_manager.sh
+```
+
+Ядро и образ на macOS не собираются: используется Docker Desktop (arm64) или
+arm64 Linux-VM. Полная пошаговая инструкция (включая команды `docker exec`)
+— `docs/10_arm64_hvf.md`.
+
+Проверено: HVF + наша модель mlx4 + Alpine 6.18 aarch64 — драйвер грузится,
+`eth1/eth2` создаются, INTx приходит через GICv3.
 
 ---
 
@@ -153,7 +179,9 @@ bash 01_fetch_sources.sh
 bash 02_build_kernel.sh
 ```
 
-* `make defconfig` → `make kvm_guest.config` → слияние трёх фрагментов →
+* Архитектура задаётся `TARGET_ARCH=amd64|arm64` (по умолчанию amd64):
+  `ARCH=x86_64`/`arm64`, цель `bzImage`/`Image`.
+* `make defconfig` → `make kvm_guest.config` → слияние фрагментов →
   `make olddefconfig` → проверка ключевых символов + сверка всех символов
   фрагментов с `.config` → `make -j4 bzImage`.
 * Можно взять production-конфиг как основу (рекомендация ИСП РАН):
@@ -171,7 +199,8 @@ bash 03_build_qemu_mlx4.sh
 
 * Копирует `qemu/hw/net/mlx4.c` в дерево QEMU, добавляет
   `CONFIG_MLX4_PCI` в `hw/net/{meson.build,Kconfig}`.
-* `configure --target-list=x86_64-softmmu --disable-*` + `ninja`.
+* `configure --target-list=$QEMU_TARGET` (`x86_64-softmmu` или
+  `aarch64-softmmu` по `TARGET_ARCH`) + `ninja`.
 * Проверяет, что `-device help` содержит `"mlx4"`, и что собран slirp
   (нужен для `-netdev user` syzkaller).
 * Результат: `work/qemu-11.1.3/build/qemu-system-x86_64`.
@@ -223,7 +252,8 @@ bash 07_run_manager.sh
 ```
 
 * Рендерит `work/manager.cfg` из `config/manager.cfg.in` (абсолютные пути,
-  `qemu_args` под вашу ОС, `focus_areas` на mlx4).
+  `target linux/<TARGET_ARCH>`, `qemu`/`image_device`, `qemu_args`:
+  KVM — на x86_64 Linux, HVF — на macOS arm64, TCG — иначе).
 * Запускает `syz-manager` с `-bench work/manager-bench-<run-id>.json`
   (минутные срезы всех счётчиков — сырьё для анализа).
 * Пишет `work/run.env`: `RUN_ID`, время старта/финиша, `qemu_args`, профиль
@@ -403,6 +433,7 @@ EVIL=1 bash 07_run_manager.sh
 | 16 ГБ | `VMMEM=2048 VMCOUNT=2 PROCS=4` |
 | 32 ГБ | `VMMEM=3072 VMCOUNT=4 PROCS=4` |
 | 62 ГБ / 24 CPU | `JOBS=24 VMCOUNT=6 VMMEM=4096 PROCS=4` (так считает `run_void_linux.sh`) |
+| 8 ГБ Mac / M1 (arm64+HVF) | `JOBS=2 VMCOUNT=1 VMMEM=2048 PROCS=2` (ядро — в Docker arm64) |
 
 Формула `JOBS` в `tools/lib_common.sh`:
 `min(nproc, max(2, RAM_GiB/2), 32)` — примерно 1 ГиБ на сборочный процесс
@@ -451,6 +482,9 @@ macOS: 01+03+05+06 ≈ 20–40 минут (без ядра).
 | Void: `xbps-install: repository not found` | проверить `/etc/xbps.d/00-repository-main.conf` или задать `VOID_REPO=...` |
 | Void: нет доступа к `/dev/kvm` | `sudo usermod -aG kvm "$USER"` и перелогиниться; или `ALLOW_TCG=1` |
 | `run_void_linux.sh`: «не запускайте от root» | запускать от пользователя; `image` можно, остальное — нет |
+| macOS arm64: `HVF` не поднялся | `sysctl kern.hv_support` = 1, `TARGET_ARCH=arm64`, QEMU собран с `aarch64-softmmu` |
+| macOS arm64: ядро не собирается | это ожидаемо: используйте Docker `--platform linux/arm64` (docs/10) |
+| arm64: нет `/dev/vda` | QEMU `-hda` на `virt` создаёт virtio-blk; ядро должно иметь `VIRTIO_MMIO`/`VIRTIO_BLK` (есть в `guest_arm64.fragment`) |
 
 Ручной запуск QEMU для отладки:
 
@@ -492,7 +526,7 @@ bonus_2/
 ├── syzlang/seeds/*.prog       # входной корпус
 ├── config/manager.cfg.in      # шаблон конфигурации syz-manager
 ├── tools/                     # lib_common.sh, analyze.py, check_device.sh, status.sh
-├── docs/01..09_*.md           # ответы по пунктам ТЗ, схема данных, Void
+├── docs/01..10_*.md           # ответы по ТЗ, схема данных, Void, arm64/HVF
 ├── work/                      # исходники, сборки, корпус, падения (gitignore)
 └── results/                   # runs/<id>/*.csv, manifest.json, index.md (gitignore)
 ```

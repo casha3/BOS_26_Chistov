@@ -1,11 +1,12 @@
 {
-  "target": "linux/amd64",
+  "target": "linux/@TARGET_ARCH@",
   "http": "127.0.0.1:56741",
   "rpc": "127.0.0.1:0",
 
   "workdir": "@WORKDIR@",
   "kernel_obj": "@KERNEL_OBJ@",
   "kernel_src": "@KERNEL_SRC@",
+  "kernel_build_src": "@KERNEL_BUILD_SRC@",
   "image": "@IMAGE@",
   "sshkey": "@SSHKEY@",
   "syzkaller": "@SYZKALLER@",
@@ -35,6 +36,8 @@
 
   "vm": {
     "count": @VMCOUNT@,
+    "qemu": "@QEMU_BIN@",
+    "image_device": "@IMAGE_DEVICE@",
     "cpu": @VMCPU@,
     "mem": @VMMEM@,
     "kernel": "@BZIMAGE@",
