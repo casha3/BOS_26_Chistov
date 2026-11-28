@@ -98,6 +98,12 @@ if [ -d "$MANAGER_WORKDIR/crashes" ]; then
 fi
 
 # --- снимки с живого менеджера ---------------------------------------
+# /cover на macOS требует addr2line (llvm-addr2line): syz-manager вызывает
+# его для символизации. Без него endpoint отдаёт 500.
+COVER_TIMEOUT="${COVER_TIMEOUT:-300}"
+# В cover.jsonl попадают PC всего ядра (~324 МБ). Для отчёта нужен только
+# драйвер, поэтому по умолчанию фильтруем поток. Пустое значение — сохранять всё.
+COVER_FILTER="${COVER_FILTER-drivers/net/ethernet/mellanox/mlx4/}"
 if have curl; then
     if curl -fsS --max-time 10 "$HTTP/stats" -o "$RUN_DIR/stats.html" 2>/dev/null; then
         log "stats.html"
@@ -109,10 +115,20 @@ if have curl; then
     else
         warn "нет /metrics (менеджер остановлен?)"
     fi
-    if curl -fsS --max-time 60 "$HTTP/cover?jsonl=1" -o "$RUN_DIR/cover.jsonl" 2>/dev/null; then
-        log "cover.jsonl"
+    if curl -fsS --max-time "$COVER_TIMEOUT" "$HTTP/cover?jsonl=1" \
+            -o "$RUN_DIR/cover.jsonl.tmp" 2>/dev/null; then
+        if [ -n "$COVER_FILTER" ]; then
+            grep -F "$COVER_FILTER" "$RUN_DIR/cover.jsonl.tmp" \
+                > "$RUN_DIR/cover.jsonl" || true
+            rm -f "$RUN_DIR/cover.jsonl.tmp"
+            log "cover.jsonl (только $COVER_FILTER)"
+        else
+            mv "$RUN_DIR/cover.jsonl.tmp" "$RUN_DIR/cover.jsonl"
+            log "cover.jsonl"
+        fi
     else
-        warn "нет покрытия (/cover?jsonl=1): нужен работающий менеджер"
+        rm -f "$RUN_DIR/cover.jsonl.tmp"
+        warn "нет покрытия (/cover?jsonl=1): нужен работающий менеджер и addr2line"
     fi
 fi
 

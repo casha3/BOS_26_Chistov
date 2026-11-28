@@ -263,9 +263,10 @@ def write_coverage(run_dir, cover_path, kernel_src, vmlinux):
     funcs = {}
     for r in mlx4:
         d = by_file.setdefault(r["file"], {"frames": 0, "lines": set()})
-        d["frames"] += 1
-        d["lines"].add(r["start"])
-        funcs.setdefault(r["func"], r["file"])
+        if r["hit"] > 0:
+            d["frames"] += 1
+            d["lines"].add(r["start"])
+            funcs.setdefault(r["func"], r["file"])
 
     with open(os.path.join(run_dir, "coverage_by_file.csv"), "w",
               newline="", encoding="utf-8") as f:
@@ -291,12 +292,13 @@ def write_coverage(run_dir, cover_path, kernel_src, vmlinux):
 
     total_funcs = mlx4_functions_total(vmlinux)
     covered = set(funcs) & total_funcs if total_funcs else set(funcs)
+    hit_frames = [r for r in mlx4 if r["hit"] > 0]
     stats = {
-        "frames": len(mlx4),
-        "files": len(by_file),
+        "frames": len(hit_frames),
+        "files": len({r["file"] for r in hit_frames}),
         "functions_covered": len(covered),
         "functions_total": len(total_funcs),
-        "pcs": len({r["pc"] for r in mlx4 if r["pc"]}),
+        "pcs": len({r["pc"] for r in hit_frames if r["pc"]}),
     }
     if total_funcs:
         stats["functions_pct"] = round(100.0 * len(covered) / len(total_funcs), 2)
