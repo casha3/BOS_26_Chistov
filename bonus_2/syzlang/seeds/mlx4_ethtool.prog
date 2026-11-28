@@ -1,5 +1,6 @@
 # Базовый вход: ethtool на mlx4-порту (GDRVINFO/GLINK/COALESCE/RINGPARAM/CHANNELS)
-r0 = socket$inet(0x2, 0x2, 0x0)
-ioctl$sock_SIOCETHTOOL_mlx4(r0, 0x8946, &AUTO)
-ioctl$sock_SIOCETHTOOL_mlx4(r0, 0x8946, &AUTO)
+# Сокет — в init-netns, иначе портов eth1/eth2 не видно (executor в своём netns).
+r0 = syz_init_net_socket$inet_mlx4(0x2, 0x2, 0x0)
+ioctl$sock_SIOCETHTOOL_mlx4(r0, 0x8946, &AUTO={'eth1\x00', &AUTO})
+ioctl$sock_SIOCETHTOOL_mlx4(r0, 0x8946, &AUTO={'eth2\x00', &AUTO})
 close(r0)

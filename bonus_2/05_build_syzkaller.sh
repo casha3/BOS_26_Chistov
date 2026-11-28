@@ -24,6 +24,26 @@ log "описания установлены: sys/linux/dev_mlx4.txt"
 
 cd "$SYZ_SRC"
 
+# --- локальный патч: разрешить init-net AF_INET сокеты -------------------
+# syzkaller по умолчанию запрещает syz_init_net_socket для AF_INET
+# ("Don't let it mess with arbitrary sockets in init namespace"), заменяя
+# family на -1. Нам это нужно, чтобы ioctl-ы на реальных mlx4-портах
+# (eth1/eth2 в init netns) не получали ENODEV.
+if grep -q "case arch.AF_NETLINK:" sys/linux/init.go &&
+   ! grep -q "case 2: // AF_INET" sys/linux/init.go; then
+    python3 - <<'PY'
+p = "sys/linux/init.go"
+s = open(p).read()
+old = "\tcase arch.AF_NETLINK:"
+new = ("\tcase 2: // AF_INET\n"
+       "\t\t// mlx4 ports live in the init netns; allow the mlx4 variant.\n"
+       "\tcase arch.AF_NETLINK:")
+assert old in s
+open(p, "w").write(s.replace(old, new, 1))
+PY
+    log "патч init.go: syz_init_net_socket разрешён для AF_INET"
+fi
+
 HOST_ARCH_MAPPED=$HOST_ARCH
 case "$HOST_ARCH" in
     x86_64) HOST_ARCH_MAPPED=amd64 ;;

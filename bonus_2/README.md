@@ -321,7 +321,11 @@ bash 09_analyze.sh 20261128-153000  # конкретный run id
 
 Почему покрытие вообще появляется: syzkaller исполняет ioctl'ы на
 `eth1/eth2`, они попадают в `mlx4_en_*`, KCOV отдаёт PC, фильтр
-`focus_areas` оставляет только файлы драйвера.
+`focus_areas` оставляет только файлы драйвера. Сокет для ioctl'ов создаётся
+через `syz_init_net_socket$inet_mlx4` в init-netns (executor syzkaller живёт
+в отдельном netns и иначе получает `ENODEV`); фаза 5 идемпотентно патчит
+`sys/linux/init.go`, разрешая AF_INET для этого псевдо-syscall — подробности
+в `docs/10_arm64_hvf.md`.
 
 ---
 

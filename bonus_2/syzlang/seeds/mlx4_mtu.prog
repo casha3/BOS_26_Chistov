@@ -1,5 +1,5 @@
 # ndo_change_mtu: граничные значения MTU на mlx4-порту
-r0 = socket$inet(0x2, 0x2, 0x0)
-ioctl$sock_SIOCSIFMTU_mlx4(r0, 0x8922, &AUTO)
-ioctl$sock_SIOCSIFMTU_mlx4(r0, 0x8922, &AUTO)
+r0 = syz_init_net_socket$inet_mlx4(0x2, 0x2, 0x0)
+ioctl$sock_SIOCSIFMTU_mlx4(r0, 0x8922, &AUTO={'eth1\x00', 0x578})
+ioctl$sock_SIOCSIFMTU_mlx4(r0, 0x8922, &AUTO={'eth1\x00', 0x5dc})
 close(r0)

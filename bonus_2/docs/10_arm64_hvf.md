@@ -108,12 +108,17 @@
 `defs.h`, сгенерированному на хосте:
 
 ```bash
-# 1) defs.h с хоста -> в контейнер
-docker cp work/syzkaller/executor/defs.h bonus-arm64:/build/syz2/executor/defs.h
-# 2) пересобрать только executor, не запуская syz-sysgen
+# 1) сгенерированные файлы и патченный init.go с хоста -> в контейнер
+for f in executor/defs.h executor/syscalls.h sys/register.go \
+         sys/linux/init.go sys/gen/linux_arm64.gob.flate; do
+    docker cp "work/syzkaller/$f" "bonus-arm64:/build/syz2/$f"
+done
+# 2) пересобрать только executor/execprog, не запуская syz-sysgen
+#    (REV должен совпадать с менеджером; в грязном дереве git REV оканчивается на +)
 docker exec bonus-arm64 bash -c '
-  cd /build/syz2 && touch .descriptions &&
-  make TARGETOS=linux TARGETARCH=arm64 executor -j2'
+  cd /build/syz2 &&
+  make -o .descriptions TARGETOS=linux TARGETARCH=arm64 \
+       REV=e1f06033b21b05580a0f70130bae79f56b54f31b+ executor execprog -j2'
 # 3) забрать бинарь
 docker cp bonus-arm64:/build/syz2/bin/linux_arm64/syz-executor \
     work/syzkaller/bin/linux_arm64/syz-executor
@@ -144,6 +149,32 @@ TARGET_ARCH=arm64 KERNEL_BUILD_SRC=/build/bw/linux-7.3.6 \
 
 В `work/manager.cfg` появится `"kernel_build_src": "/build/bw/linux-7.3.6"`,
 пути снова станут относительными, и фильтр совпадёт.
+
+## Порты mlx4 в netns executor'а
+
+`syzkaller` всегда уводит executor в отдельный network namespace
+(`unshare(CLONE_NEWNET)` в `do_sandbox_none`), где реальных `eth1`/`eth2` нет.
+Поэтому обычный `socket$inet` + `ioctl(SIOCETHTOOL)` даёт `ENODEV`.
+
+Решение — `syz_init_net_socket$inet_mlx4`: псевдо-syscall создаёт сокет в
+**init netns** и возвращает fd, который уже видит mlx4-порты. Он объявлен в
+`syzlang/dev_mlx4.txt`, а все seed-программы начинаются с него:
+
+```
+r0 = syz_init_net_socket$inet_mlx4(0x2, 0x2, 0x0)
+ioctl$sock_SIOCETHTOOL_mlx4(r0, 0x8946, &AUTO={'eth1\x00', &AUTO})
+```
+
+Однако syzkaller в `sys/linux/init.go` (`Neutralize`) специально запрещает
+`syz_init_net_socket` для AF_INET, заменяя family на `-1` (симптом:
+`errno 97`, `EAFNOSUPPORT`). Поэтому `05_build_syzkaller.sh` идемпотентно
+добавляет `case 2: // AF_INET` в этот `switch`. Патч нужен и для
+`syz-manager` (генерация программ), и для `syz-execprog`.
+
+Важно: при сборке executor в контейнере копировать с хоста нужно **и**
+`executor/defs.h`, **и** `executor/syscalls.h` — иначе таблица syscall'ов
+останется старой и вызовы уедут не в те функции (симптом: `errno 97`,
+`EAFNOSUPPORT`).
 
 ## Параметры под 8 ГБ
 

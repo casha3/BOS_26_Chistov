@@ -1,5 +1,5 @@
 # ndo_open / ndo_stop и изменение флагов интерфейса
-r0 = socket$inet(0x2, 0x2, 0x0)
-ioctl$sock_SIOCSIFFLAGS_mlx4(r0, 0x8914, &AUTO)
-ioctl$sock_SIOCSIFFLAGS_mlx4(r0, 0x8914, &AUTO)
+r0 = syz_init_net_socket$inet_mlx4(0x2, 0x2, 0x0)
+ioctl$sock_SIOCSIFFLAGS_mlx4(r0, 0x8914, &AUTO={'eth1\x00', 0x1})
+ioctl$sock_SIOCSIFFLAGS_mlx4(r0, 0x8914, &AUTO={'eth1\x00', 0x0})
 close(r0)

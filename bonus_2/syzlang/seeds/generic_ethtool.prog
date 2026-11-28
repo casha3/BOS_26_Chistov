@@ -1,5 +1,5 @@
 # Контрольный вход через штатное описание syzkaller (любое имя интерфейса)
-r0 = socket$inet(0x2, 0x2, 0x0)
-ioctl$sock_SIOCETHTOOL(r0, 0x8946, &AUTO)
-ioctl$sock_SIOCGIFINDEX(r0, 0x8933, &AUTO)
+r0 = syz_init_net_socket$inet_mlx4(0x2, 0x2, 0x0)
+ioctl$sock_SIOCETHTOOL(r0, 0x8946, &AUTO={'eth1\x00', &AUTO})
+ioctl$sock_SIOCGIFINDEX(r0, 0x8933, &AUTO={'eth1\x00', 0x0})
 close(r0)
