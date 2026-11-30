@@ -1,7 +1,7 @@
 LINUX_VERSION := $(shell . tools/versions.env 2>/dev/null && echo $$LINUX_VERSION)
 QEMU_VERSION  := $(shell . tools/versions.env 2>/dev/null && echo $$QEMU_VERSION)
 
-HELP_TARGETS := help deps sources kernel qemu image syzkaller corpus run report analyze check status clean void
+HELP_TARGETS := help deps sources kernel qemu image syzkaller corpus run report analyze check status clean void astra
 
 .DEFAULT_GOAL := help
 SHELL := /bin/bash
@@ -23,6 +23,7 @@ help:
 	@echo
 	@echo "  make check      # быстрая проверка без Linux: QEMU-устройство + syzlang"
 	@echo "  make void       # всё одной командой на Void Linux (run_void_linux.sh all)"
+	@echo "  make astra      # всё одной командой на Astra Linux (run_astra_linux.sh all)"
 	@echo "  make status     # что уже собрано"
 	@echo "  make clean      # удалить work/ (исходники и результаты сборки)"
 
@@ -65,6 +66,9 @@ status: tools/status.sh
 
 void:
 	./run_void_linux.sh all
+
+astra:
+	./run_astra_linux.sh all
 
 clean:
 	rm -rf work

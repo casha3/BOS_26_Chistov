@@ -146,6 +146,36 @@ arm64 Linux-VM. Полная пошаговая инструкция (включ
 Проверено: HVF + наша модель mlx4 + Alpine 6.18 aarch64 — драйвер грузится,
 `eth1/eth2` создаются, INTx приходит через GICv3.
 
+### 2.5. Astra Linux 1.7: всё нативно, одной командой
+
+Astra Linux SE 1.7 — это Debian 10, поэтому QEMU 11.1.3 там нативно не
+собирается (нужны Python ≥ 3.9, glib ≥ 2.66, meson ≥ 1.5). Для Astra
+`tools/versions.env` автоматически выбирает **QEMU 8.1.5**; модель mlx4 с ним
+совместима. Go и meson ставятся в `work/toolchain`, libslirp при необходимости
+собирается из исходников.
+
+```bash
+cd bonus_2
+sudo ./run_astra_linux.sh all        # deps -> fetch -> kernel -> qemu ->
+                                     # image -> syzkaller -> corpus -> run ->
+                                     # 60 мин фаззинга -> results_raboty.md
+
+./run_astra_linux.sh status          # счётчики, покрытие, падения
+sudo ./run_astra_linux.sh stop       # остановить менеджер
+sudo ./run_astra_linux.sh report     # собрать данные и отчёт
+./run_astra_linux.sh results         # только results_raboty.md (250 строк)
+```
+
+* без `/dev/kvm` скрипт сам переходит на TCG (медленно, но работает);
+* при 4 ГБ RAM создаётся swap 4 ГБ, `JOBS=2`;
+* `FUZZ_MINUTES=30`, `EVIL=1`, `JOBS=3` и другие параметры переопределяются
+  переменными;
+* полное время на 4 ГБ / 4 vCPU — ориентировочно 4–7 часов (ядро 2,5–5 ч);
+* отчёт: `results_raboty.md` ровно на 250 строк, генерируется
+  `tools/make_results_raboty.py`.
+
+Подробности, параметры и troubleshooting — `docs/11_astra_linux.md`.
+
 ---
 
 ## 3. Фазы подробно
@@ -524,13 +554,15 @@ bonus_2/
 ├── 08_collect_report.sh       # данные -> results/runs/<id>/ (CSV/JSON/MD)
 ├── 09_analyze.sh              # повторный анализ готового прогона
 ├── run_void_linux.sh          # все фазы одной командой на Void Linux
+├── run_astra_linux.sh         # все фазы + отчёт на Astra Linux (нативно)
+├── results_raboty.md          # отчёт ровно на 250 строк (генерируется)
 ├── qemu/hw/net/mlx4.c         # модель Mellanox ConnectX-3 (QOM)
 ├── kernel/                    # фрагменты .config (syzkaller/lvc/mlx4)
 ├── syzlang/dev_mlx4.txt       # описания ioctl для mlx4
 ├── syzlang/seeds/*.prog       # входной корпус
 ├── config/manager.cfg.in      # шаблон конфигурации syz-manager
-├── tools/                     # lib_common.sh, analyze.py, check_device.sh, status.sh
-├── docs/01..10_*.md           # ответы по ТЗ, схема данных, Void, arm64/HVF
+├── tools/                     # lib_common.sh, analyze.py, make_results_raboty.py
+├── docs/01..11_*.md           # ответы по ТЗ, схема данных, Void, arm64/HVF, Astra
 ├── work/                      # исходники, сборки, корпус, падения (gitignore)
 └── results/                   # runs/<id>/*.csv, manifest.json, index.md (gitignore)
 ```
