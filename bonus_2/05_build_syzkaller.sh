@@ -50,7 +50,31 @@ case "$HOST_ARCH" in
     aarch64|arm64) HOST_ARCH_MAPPED=arm64 ;;
 esac
 
+# syz-executor включает сравнительно новые UAPI-заголовки
+# (linux/wireguard.h, linux/time_types.h и т.п.). В Astra Linux 1.7
+# стоит старый linux-libc-dev, поэтому недостающие заголовки берём из
+# исходников собираемого ядра. executor собирается с -Iexecutor/_include,
+# так что туда достаточно положить отсутствующие файлы.
+prepare_executor_uapi_headers() {
+    local inc="$SYZ_SRC/executor/_include"
+    local list hdr src
+    list=$(grep -rhoE '#include <linux/[A-Za-z0-9_./-]+>' "$SYZ_SRC/executor" 2>/dev/null \
+        | sed -e 's/^#include <//' -e 's/>$//' | sort -u || true)
+    for hdr in $list; do
+        [ -f "/usr/include/$hdr" ] && continue
+        src="$LINUX_SRC/include/uapi/$hdr"
+        if [ -f "$src" ]; then
+            mkdir -p "$inc/$(dirname "$hdr")"
+            cp "$src" "$inc/$hdr"
+            log "UAPI: добавлен $hdr из $LINUX_SRC"
+        else
+            warn "UAPI: нет $hdr ни в системе, ни в $LINUX_SRC"
+        fi
+    done
+}
+
 if [ "$HOST_OS" = "Linux" ]; then
+    prepare_executor_uapi_headers
     if [ "$TARGET_ARCH" != "$HOST_ARCH_MAPPED" ] && [ -z "${CROSS_COMPILE:-}" ]; then
         die "executor для linux/$TARGET_ARCH на хосте $HOST_ARCH требует CROSS_COMPILE.
 Соберите на хосте той же архитектуры (arm64: Docker --platform linux/arm64).

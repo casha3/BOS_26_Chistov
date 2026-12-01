@@ -192,6 +192,7 @@ sudo usermod -aG kvm "$USER"   # затем перелогиниться
 | `libslirp` не собирается | `sudo apt-get install libglib2.0-dev pkg-config`; журнал `work/logs/astra/libslirp-configure.log` |
 | `debootstrap` не знает `bookworm` | скрипт уже скачивает 1.0.128; проверить `work/toolchain/debootstrap` |
 | `mkfs.ext4: invalid option -- d` | обновить `e2fsprogs` |
+| `linux/wireguard.h: No such file` | старый `linux-libc-dev` в Astra 1.7; `05_build_syzkaller.sh` копирует недостающие UAPI-заголовки из `work/linux-7.3.6/include/uapi` |
 | `syz-manager: unknown target` | повторить `./run_astra_linux.sh corpus` |
 | VM не поднимается / SSH timeout | проверить `work/manager.log`, `work/image/rootfs.img`, ключ `chmod 600` |
 | нет `/dev/kvm` | это нормально: `ALLOW_TCG` не нужен, скрипт сам выбирает TCG |
