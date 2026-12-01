@@ -76,6 +76,53 @@ prepare_executor_uapi_headers() {
         cp "$src/asm-generic/posix_types.h" "$inc/asm-generic/posix_types.h"
         log "UAPI: обновлён asm-generic/posix_types.h"
     fi
+    # linux/futex.h и linux/kvm.h из 7.3.6 включают linux/compiler.h,
+    # которого нет в linux-libc-dev Astra. Для userspace достаточно
+    # пустых аннотаций __user/__force/__bitwise.
+    cat > "$inc/linux/compiler.h" <<'EOF'
+#ifndef _LINUX_COMPILER_H
+#define _LINUX_COMPILER_H
+
+#ifndef __user
+#define __user
+#endif
+#ifndef __force
+#define __force
+#endif
+#ifndef __iomem
+#define __iomem
+#endif
+#ifndef __must_check
+#define __must_check
+#endif
+#ifndef __always_inline
+#define __always_inline inline __attribute__((always_inline))
+#endif
+#ifndef __attribute_const__
+#define __attribute_const__ __attribute__((__const__))
+#endif
+#ifndef __printf
+#define __printf(a, b) __attribute__((format(printf, a, b)))
+#endif
+#ifndef __scanf
+#define __scanf(a, b) __attribute__((format(scanf, a, b)))
+#endif
+#ifndef __acquires
+#define __acquires(x)
+#endif
+#ifndef __releases
+#define __releases(x)
+#endif
+#ifndef __cond_acquires
+#define __cond_acquires(x, y)
+#endif
+#ifndef __must_hold
+#define __must_hold(x)
+#endif
+
+#endif /* _LINUX_COMPILER_H */
+EOF
+    log "UAPI: добавлен userspace-шим linux/compiler.h"
     if [ ! -f "$inc/linux/wireguard.h" ]; then
         warn "UAPI: нет $inc/linux/wireguard.h"
     fi
