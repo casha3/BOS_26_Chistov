@@ -58,6 +58,22 @@ esac
 prepare_executor_uapi_headers() {
     local inc="$SYZ_SRC/executor/_include"
     local list hdr src
+    # Эти заголовки должны быть новее системных даже если файл существует:
+    #  - wireguard.h/time_types.h появились в Linux 5.6;
+    #  - virtio_ring.h/vhost.h: syzkaller определяет VIRTIO_RING_NO_LEGACY,
+    #    чтобы vring_init() не компилировался как C++; старый заголовок
+    #    Astra этот guard не понимает.
+    local force_headers="linux/wireguard.h linux/time_types.h linux/virtio_ring.h linux/virtio_types.h linux/vhost.h linux/vhost_types.h"
+    for hdr in $force_headers; do
+        src="$LINUX_SRC/include/uapi/$hdr"
+        if [ -f "$src" ]; then
+            mkdir -p "$inc/$(dirname "$hdr")"
+            cp "$src" "$inc/$hdr"
+            log "UAPI: обновлён $hdr из $LINUX_SRC"
+        else
+            warn "UAPI: нет $hdr в $LINUX_SRC"
+        fi
+    done
     list=$(grep -rhoE '#include <linux/[A-Za-z0-9_./-]+>' "$SYZ_SRC/executor" 2>/dev/null \
         | sed -e 's/^#include <//' -e 's/>$//' | sort -u || true)
     for hdr in $list; do
@@ -73,8 +89,23 @@ prepare_executor_uapi_headers() {
     done
 }
 
+# GCC не понимает кланговый -Wno-unused-command-line-argument. В syzkaller
+# он попадает в commonCFlags, а из-за -Werror любая диагностика превращает
+# его в фатальную ошибку. Для GCC убираем его из syz-make.
+prepare_executor_compiler_flags() {
+    local targets="$SYZ_SRC/sys/targets/targets.go"
+    [ -f "$targets" ] || return 0
+    if "${CXX:-g++}" --version 2>/dev/null | head -n 1 | grep -qiE 'gcc|g\+\+'; then
+        if grep -q '"-Wno-unused-command-line-argument"' "$targets"; then
+            sed -i '/"-Wno-unused-command-line-argument",/d' "$targets"
+            log "syz-make: удалён кланговый флаг -Wno-unused-command-line-argument для GCC"
+        fi
+    fi
+}
+
 if [ "$HOST_OS" = "Linux" ]; then
     prepare_executor_uapi_headers
+    prepare_executor_compiler_flags
     if [ "$TARGET_ARCH" != "$HOST_ARCH_MAPPED" ] && [ -z "${CROSS_COMPILE:-}" ]; then
         die "executor для linux/$TARGET_ARCH на хосте $HOST_ARCH требует CROSS_COMPILE.
 Соберите на хосте той же архитектуры (arm64: Docker --platform linux/arm64).
@@ -83,7 +114,8 @@ if [ "$HOST_OS" = "Linux" ]; then
     log "make TARGETOS=linux TARGETARCH=$TARGET_ARCH -j$JOBS (host + executor)"
     if ! run_logged "$LOGS/syzkaller_build.log" \
             make TARGETOS=linux TARGETARCH="$TARGET_ARCH" -j"$JOBS" \
-            ${CROSS_COMPILE:+CROSS_COMPILE=$CROSS_COMPILE}; then
+            ${CROSS_COMPILE:+CROSS_COMPILE=$CROSS_COMPILE} \
+            CXXFLAGS="${CXXFLAGS:-} -Wno-error"; then
         die "сборка syzkaller (журнал: $LOGS/syzkaller_build.log)"
     fi
     need_file "$SYZ_SRC/bin/syz-manager" "make syzkaller"

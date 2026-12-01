@@ -193,6 +193,8 @@ sudo usermod -aG kvm "$USER"   # затем перелогиниться
 | `debootstrap` не знает `bookworm` | скрипт уже скачивает 1.0.128; проверить `work/toolchain/debootstrap` |
 | `mkfs.ext4: invalid option -- d` | обновить `e2fsprogs` |
 | `linux/wireguard.h: No such file` | старый `linux-libc-dev` в Astra 1.7; `05_build_syzkaller.sh` копирует недостающие UAPI-заголовки из `work/linux-7.3.6/include/uapi` |
+| `invalid conversion from 'void*' to 'vring_desc*'` | старый `linux/virtio_ring.h`; `05` принудительно копирует `virtio_ring.h`/`vhost.h` из ядра 7.3.6 |
+| `unrecognized command line option '-Wno-unused-command-line-argument'` | флаг Clang в syzkaller; `05` удаляет его для GCC |
 | `syz-manager: unknown target` | повторить `./run_astra_linux.sh corpus` |
 | VM не поднимается / SSH timeout | проверить `work/manager.log`, `work/image/rootfs.img`, ключ `chmod 600` |
 | нет `/dev/kvm` | это нормально: `ALLOW_TCG` не нужен, скрипт сам выбирает TCG |
