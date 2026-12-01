@@ -5,3 +5,12 @@ results/
 # Локальные артефакты
 *.log
 .DS_Store
+
+# Не публиковать в GitHub (локальные копии остаются на диске)
+based/
+report/
+docs/*.md
+qemu/README.md
+results_astra_linux.md
+tz.md
+*.pdf
