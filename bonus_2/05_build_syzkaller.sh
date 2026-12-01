@@ -58,12 +58,17 @@ esac
 prepare_executor_uapi_headers() {
     local inc="$SYZ_SRC/executor/_include"
     local list hdr src
+    # Не оставляем в _include копии vhost.h/vhost_types.h от предыдущих
+    # версий скрипта: vhost_types.h из дерева ядра тянет linux/compiler.h,
+    # которого нет в userspace-заголовках Astra.
+    mkdir -p "$inc/linux"
+    rm -f "$inc/linux/vhost.h" "$inc/linux/vhost_types.h"
     # Эти заголовки должны быть новее системных даже если файл существует:
     #  - wireguard.h/time_types.h появились в Linux 5.6;
-    #  - virtio_ring.h/vhost.h: syzkaller определяет VIRTIO_RING_NO_LEGACY,
-    #    чтобы vring_init() не компилировался как C++; старый заголовок
-    #    Astra этот guard не понимает.
-    local force_headers="linux/wireguard.h linux/time_types.h linux/virtio_ring.h linux/virtio_types.h linux/vhost.h linux/vhost_types.h"
+    #  - virtio_ring.h: syzkaller определяет VIRTIO_RING_NO_LEGACY, чтобы
+    #    vring_init() не компилировался как C++; старый заголовок Astra
+    #    этот guard не понимает. virtio_types.h нужен новому virtio_ring.h.
+    local force_headers="linux/wireguard.h linux/time_types.h linux/virtio_ring.h linux/virtio_types.h"
     for hdr in $force_headers; do
         src="$LINUX_SRC/include/uapi/$hdr"
         if [ -f "$src" ]; then
