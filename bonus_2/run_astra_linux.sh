@@ -274,17 +274,43 @@ preflight_hard() {
 
 # --- apt --------------------------------------------------------------
 apt_install_available() {
-    local pkgs="$1" p available=""
+    local pkgs="$1" p available="" missing_required=""
+    # Astra переводит вывод apt на русский ("Кандидат:"), поэтому все
+    # проверки и журналы apt ведём в C-локали.
+    export LC_ALL=C LANG=C
+    local required="build-essential libglib2.0-dev libpixman-1-dev zlib1g-dev \
+ninja-build python3 python3-venv python3-pip flex bison bc libelf-dev libssl-dev \
+libncurses-dev e2fsprogs openssh-client curl git wget xz-utils perl cpio rsync kmod"
+
     log "apt-get update"
     apt-get -o Acquire::Retries=3 update >"$PHASE_LOG_DIR/apt-update.log" 2>&1 \
         || { tail -n 30 "$PHASE_LOG_DIR/apt-update.log" >&2; die "apt-get update (журнал: $PHASE_LOG_DIR/apt-update.log)"; }
+
     for p in $pkgs; do
-        if apt-cache policy "$p" 2>/dev/null | grep -qE 'Candidate: [^(]'; then
+        # apt-cache show не зависит от локали; policy с LC_ALL=C — запасной вариант.
+        if apt-cache show "$p" >/dev/null 2>&1 || \
+           LC_ALL=C apt-cache policy "$p" 2>/dev/null | grep -qE 'Candidate: [^(]'; then
             available="$available $p"
         else
             warn "пакет $p недоступен в Astra — пропускаю"
         fi
     done
+
+    for p in $required; do
+        case " $available " in
+            *" $p "*) ;;
+            *) missing_required="$missing_required $p" ;;
+        esac
+    done
+    if [ -n "$missing_required" ]; then
+        warn "критичные пакеты недоступны:$missing_required"
+        warn "диагностика apt (локаль C):"
+        LC_ALL=C apt-cache policy python3 2>&1 | head -n 20 >&2 || true
+        warn "хвост apt-update.log:"
+        tail -n 30 "$PHASE_LOG_DIR/apt-update.log" >&2 || true
+        die "проверьте /etc/apt/sources.list и доступность репозиториев Astra"
+    fi
+
     [ -n "$available" ] || die "не удалось найти ни одного пакета из списка"
     log "apt-get install:$available"
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $available \
@@ -347,9 +373,10 @@ ensure_libslirp() {
         log "libslirp уже доступен: $v"
         return 0
     fi
-    if apt-cache policy libslirp-dev 2>/dev/null | grep -qE 'Candidate: [^(]'; then
+    if LC_ALL=C apt-cache show libslirp-dev >/dev/null 2>&1 || \
+       LC_ALL=C apt-cache policy libslirp-dev 2>/dev/null | grep -qE 'Candidate: [^(]'; then
         log "пробую системный libslirp-dev"
-        if DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libslirp-dev \
+        if DEBIAN_FRONTEND=noninteractive LC_ALL=C apt-get install -y --no-install-recommends libslirp-dev \
                 >"$PHASE_LOG_DIR/apt-libslirp.log" 2>&1 && pkg-config --exists slirp 2>/dev/null; then
             log "libslirp: $(pkg-config --modversion slirp)"
             return 0
