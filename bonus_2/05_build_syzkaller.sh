@@ -57,41 +57,28 @@ esac
 # так что туда достаточно положить отсутствующие файлы.
 prepare_executor_uapi_headers() {
     local inc="$SYZ_SRC/executor/_include"
-    local list hdr src
-    # Не оставляем в _include копии vhost.h/vhost_types.h от предыдущих
-    # версий скрипта: vhost_types.h из дерева ядра тянет linux/compiler.h,
-    # которого нет в userspace-заголовках Astra.
-    mkdir -p "$inc/linux"
-    rm -f "$inc/linux/vhost.h" "$inc/linux/vhost_types.h"
-    # Эти заголовки должны быть новее системных даже если файл существует:
-    #  - wireguard.h/time_types.h появились в Linux 5.6;
-    #  - virtio_ring.h: syzkaller определяет VIRTIO_RING_NO_LEGACY, чтобы
-    #    vring_init() не компилировался как C++; старый заголовок Astra
-    #    этот guard не понимает. virtio_types.h нужен новому virtio_ring.h.
-    local force_headers="linux/wireguard.h linux/time_types.h linux/virtio_ring.h linux/virtio_types.h"
-    for hdr in $force_headers; do
-        src="$LINUX_SRC/include/uapi/$hdr"
-        if [ -f "$src" ]; then
-            mkdir -p "$inc/$(dirname "$hdr")"
-            cp "$src" "$inc/$hdr"
-            log "UAPI: обновлён $hdr из $LINUX_SRC"
-        else
-            warn "UAPI: нет $hdr в $LINUX_SRC"
-        fi
-    done
-    list=$(grep -rhoE '#include <linux/[A-Za-z0-9_./-]+>' "$SYZ_SRC/executor" 2>/dev/null \
-        | sed -e 's/^#include <//' -e 's/>$//' | sort -u || true)
-    for hdr in $list; do
-        [ -f "/usr/include/$hdr" ] && continue
-        src="$LINUX_SRC/include/uapi/$hdr"
-        if [ -f "$src" ]; then
-            mkdir -p "$inc/$(dirname "$hdr")"
-            cp "$src" "$inc/$hdr"
-            log "UAPI: добавлен $hdr из $LINUX_SRC"
-        else
-            warn "UAPI: нет $hdr ни в системе, ни в $LINUX_SRC"
-        fi
-    done
+    local src="$LINUX_SRC/include/uapi"
+    mkdir -p "$inc/linux" "$inc/asm-generic"
+    # В Astra 1.7 linux-libc-dev древний (4.19), а syzkaller master
+    # использует новые UAPI-константы (devlink, ethtool, if_link, ...),
+    # новые time_types.h/wireguard.h и C++-совместимый virtio_ring.h.
+    # Поэтому берём весь userspace-слой UAPI из собираемого ядра 7.3.6.
+    if [ -d "$src/linux" ]; then
+        cp -R "$src/linux/." "$inc/linux/"
+        # vhost_types.h из дерева ядра включает linux/compiler.h, которого
+        # нет в userspace Astra; системные vhost.h/vhost_types.h работают.
+        rm -f "$inc/linux/vhost.h" "$inc/linux/vhost_types.h"
+        log "UAPI: скопированы linux/* из $LINUX_SRC"
+    else
+        warn "UAPI: нет каталога $src/linux"
+    fi
+    if [ -f "$src/asm-generic/posix_types.h" ]; then
+        cp "$src/asm-generic/posix_types.h" "$inc/asm-generic/posix_types.h"
+        log "UAPI: обновлён asm-generic/posix_types.h"
+    fi
+    if [ ! -f "$inc/linux/wireguard.h" ]; then
+        warn "UAPI: нет $inc/linux/wireguard.h"
+    fi
 }
 
 # GCC не понимает кланговый -Wno-unused-command-line-argument. В syzkaller
@@ -148,7 +135,7 @@ if [ "$HOST_OS" = "Linux" ]; then
     if ! run_logged "$LOGS/syzkaller_build.log" \
             make TARGETOS=linux TARGETARCH="$TARGET_ARCH" -j"$JOBS" \
             ${CROSS_COMPILE:+CROSS_COMPILE=$CROSS_COMPILE} \
-            CXXFLAGS="${CXXFLAGS:-} -Wno-error -Wno-attributes"; then
+            CXXFLAGS="${CXXFLAGS:-} -D__EXPORTED_HEADERS__ -Wno-error -Wno-attributes"; then
         die "сборка syzkaller (журнал: $LOGS/syzkaller_build.log)"
     fi
     need_file "$SYZ_SRC/bin/syz-manager" "make syzkaller"
