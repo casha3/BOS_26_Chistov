@@ -108,9 +108,37 @@ prepare_executor_compiler_flags() {
     fi
 }
 
+# GCC < 11 не знает __attribute__((no_stack_protector)) и сыплет
+# -Wattributes на каждый guest_handle_* в common_kvm_syzos.h.
+# Определяем атрибут пустым для старого GCC.
+prepare_executor_gcc_compat() {
+    local hdr="$SYZ_SRC/executor/common_kvm_syzos.h"
+    [ -f "$hdr" ] || return 0
+    if ! "${CXX:-g++}" --version 2>/dev/null | head -n 1 | grep -qiE 'gcc|g\+\+'; then
+        return 0
+    fi
+    if grep -q '^#define __no_stack_protector __attribute__((no_stack_protector))' "$hdr"; then
+        python3 - "$hdr" <<'PY'
+import sys
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+old = "#define __no_stack_protector __attribute__((no_stack_protector))"
+new = """#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ < 11
+#define __no_stack_protector
+#else
+#define __no_stack_protector __attribute__((no_stack_protector))
+#endif"""
+if old in text:
+    open(path, "w", encoding="utf-8").write(text.replace(old, new, 1))
+PY
+        log "GCC<11: __no_stack_protector отключён в common_kvm_syzos.h"
+    fi
+}
+
 if [ "$HOST_OS" = "Linux" ]; then
     prepare_executor_uapi_headers
     prepare_executor_compiler_flags
+    prepare_executor_gcc_compat
     if [ "$TARGET_ARCH" != "$HOST_ARCH_MAPPED" ] && [ -z "${CROSS_COMPILE:-}" ]; then
         die "executor для linux/$TARGET_ARCH на хосте $HOST_ARCH требует CROSS_COMPILE.
 Соберите на хосте той же архитектуры (arm64: Docker --platform linux/arm64).
@@ -120,7 +148,7 @@ if [ "$HOST_OS" = "Linux" ]; then
     if ! run_logged "$LOGS/syzkaller_build.log" \
             make TARGETOS=linux TARGETARCH="$TARGET_ARCH" -j"$JOBS" \
             ${CROSS_COMPILE:+CROSS_COMPILE=$CROSS_COMPILE} \
-            CXXFLAGS="${CXXFLAGS:-} -Wno-error"; then
+            CXXFLAGS="${CXXFLAGS:-} -Wno-error -Wno-attributes"; then
         die "сборка syzkaller (журнал: $LOGS/syzkaller_build.log)"
     fi
     need_file "$SYZ_SRC/bin/syz-manager" "make syzkaller"

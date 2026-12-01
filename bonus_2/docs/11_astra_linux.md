@@ -195,6 +195,7 @@ sudo usermod -aG kvm "$USER"   # затем перелогиниться
 | `linux/wireguard.h: No such file` | старый `linux-libc-dev` в Astra 1.7; `05_build_syzkaller.sh` копирует недостающие UAPI-заголовки из `work/linux-7.3.6/include/uapi` |
 | `invalid conversion from 'void*' to 'vring_desc*'` | старый `linux/virtio_ring.h`; `05` принудительно копирует `virtio_ring.h`/`virtio_types.h` из ядра 7.3.6 |
 | `unrecognized command line option '-Wno-unused-command-line-argument'` | флаг Clang в syzkaller; `05` удаляет его для GCC |
+| `'no_stack_protector' attribute directive ignored` | GCC < 11; `05` отключает атрибут в `common_kvm_syzos.h` и добавляет `-Wno-attributes` |
 | `syz-manager: unknown target` | повторить `./run_astra_linux.sh corpus` |
 | VM не поднимается / SSH timeout | проверить `work/manager.log`, `work/image/rootfs.img`, ключ `chmod 600` |
 | нет `/dev/kvm` | это нормально: `ALLOW_TCG` не нужен, скрипт сам выбирает TCG |
