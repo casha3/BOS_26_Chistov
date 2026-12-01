@@ -474,8 +474,9 @@ astra_deps() {
     local pkgs="build-essential pkg-config git wget curl ca-certificates xz-utils tar \
 flex bison bc binutils libelf-dev libssl-dev libncurses-dev libglib2.0-dev \
 libglib2.0-dev-bin libpixman-1-dev zlib1g-dev ninja-build python3 python3-venv \
-python3-pip python3-setuptools python3-wheel python3-distutils python3-dev perl \
-cpio rsync e2fsprogs openssh-client iproute2 sudo kmod gettext"
+python3-pip python3-setuptools python3-wheel python3-distutils python3-dev \
+python3-distlib python3-packaging perl cpio rsync e2fsprogs openssh-client \
+iproute2 sudo kmod gettext"
     apt_install_available "$pkgs"
     prepare_env
     ensure_go

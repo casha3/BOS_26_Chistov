@@ -36,7 +36,16 @@
 #include "hw/pci/pci_device.h"
 #include "hw/pci/pci_ids.h"
 #include "hw/pci/msix.h"
+/*
+ * QEMU 9+ перенёс qdev-properties.h в include/hw/core/, а QEMU 8.x
+ * (например, 8.1.5 на Astra Linux 1.7) держит его в include/hw/.
+ * QEMU_VERSION_MAJOR приходит из config-host.h через qemu/osdep.h.
+ */
+#if defined(QEMU_VERSION_MAJOR) && QEMU_VERSION_MAJOR < 9
+#include "hw/qdev-properties.h"
+#else
 #include "hw/core/qdev-properties.h"
+#endif
 #include "migration/vmstate.h"
 #include "qapi/error.h"
 #include "qemu/bswap.h"
@@ -1029,7 +1038,11 @@ static const Property mlx4_properties[] = {
     DEFINE_PROP_BOOL("msix", Mlx4State, msix, false),
 };
 
+#if defined(QEMU_VERSION_MAJOR) && QEMU_VERSION_MAJOR < 9
+static void mlx4_class_init(ObjectClass *klass, void *data)
+#else
 static void mlx4_class_init(ObjectClass *klass, const void *data)
+#endif
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
     PCIDeviceClass *k = PCI_DEVICE_CLASS(klass);
@@ -1052,7 +1065,11 @@ static const TypeInfo mlx4_info = {
     .instance_size = sizeof(Mlx4State),
     .instance_init = mlx4_instance_init,
     .class_init = mlx4_class_init,
+#if defined(QEMU_VERSION_MAJOR) && QEMU_VERSION_MAJOR < 9
+    .interfaces = (InterfaceInfo[]) {
+#else
     .interfaces = (const InterfaceInfo[]) {
+#endif
         { INTERFACE_CONVENTIONAL_PCI_DEVICE },
         { },
     },
