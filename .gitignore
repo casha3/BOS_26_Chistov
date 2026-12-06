@@ -5,4 +5,14 @@ bonus_3/**/*.ko
 bonus_3/**/*.o
 bonus_3/**/*.mod
 bonus_3/**/*.mod.c
+bonus_3/**/*.cmd
+bonus_3/**/.*.cmd
+bonus_3/**/Module.symvers
+bonus_3/**/modules.order
+bonus_3/**/.tmp_versions/
+bonus_3/**/__pycache__/
+bonus_3/**/*.pyc
+bonus_3/user/fsentropyd
+bonus_3/tools/encrypt_seq
+bonus_3/tools/bench_write
 bonus_3/results/
