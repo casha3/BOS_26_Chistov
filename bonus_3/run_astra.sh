@@ -163,7 +163,10 @@ check_env() {
 		warn "CONFIG_MODULE_SIG_FORCE=y: модуль должен быть подписан"
 	fi
 	[ -r /sys/kernel/security/lockdown ] && log "Lockdown: $(cat /sys/kernel/security/lockdown)"
-	[ -r /proc/kallsyms ] && log "vfs_write в kallsyms: $(grep -cw ' vfs_write' /proc/kallsyms 2>/dev/null || echo 0)"
+	if [ -r /proc/kallsyms ]; then
+		vfs_count=$(grep -cw vfs_write /proc/kallsyms 2>/dev/null) || vfs_count="?"
+		log "vfs_write в kallsyms: ${vfs_count:-?}"
+	fi
 	return 0
 }
 
