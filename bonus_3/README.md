@@ -142,6 +142,7 @@ sudo rmmod entropymon
 | Проблема | Решение |
 |---|---|
 | `insmod: ... Unknown symbol` | не совпали ядро и заголовки; пересоберите на целевом ядре |
+| `cc1: incompatible gcc/plugin versions` | ядро и gcc собраны разными сборками одного компилятора; сборка идёт через `kernel/cc-filter.sh`, который убирает `-fplugin=...`; не запускайте голый `kbuild` без этой обёртки |
 | нет `/dev/entropymon` | `cat /sys/class/misc/entropymon/dev`, затем `mknod /dev/entropymon c <major> <minor>` |
 | `rmmod: Module is in use` | завершите `fsentropyd` (SIGTERM), затем `rmmod` |
 | `Module signature verification failed` | в прошивке включён Secure Boot; для Astra с SeaBIOS подпись не нужна, иначе подпишите модуль |
