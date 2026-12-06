@@ -1,0 +1,8 @@
+.DS_Store
+bonus_3/based/
+bonus_3/**/build/
+bonus_3/**/*.ko
+bonus_3/**/*.o
+bonus_3/**/*.mod
+bonus_3/**/*.mod.c
+bonus_3/results/
